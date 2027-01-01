@@ -9,6 +9,7 @@ interface AuthResponse {
   name?: string;
   mustChangePassword?: boolean;
   message?: string;
+  token?: string;
 }
 
 interface GenericResponse {
@@ -21,6 +22,10 @@ interface AdminListResponse {
   admins: Admin[];
 }
 
+// Session token from login. Held in memory only, so a page reload signs the admin out.
+let sessionToken: string | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
+
 // Helper to send all requests as POST with retry logic
 const postToBackend = async <T>(payload: any, retries = 2): Promise<T> => {
   try {
@@ -31,7 +36,7 @@ const postToBackend = async <T>(payload: any, retries = 2): Promise<T> => {
       // Using simple text/plain ensures that modern browsers skip the preflight OPTIONS request for simple POSTs
       // This is crucial because GAS Web Apps can be finicky with CORS preflights
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(sessionToken ? { ...payload, token: sessionToken } : payload)
     });
     
     if (!response.ok) {
@@ -41,6 +46,10 @@ const postToBackend = async <T>(payload: any, retries = 2): Promise<T> => {
     const text = await response.text();
     try {
         const data = JSON.parse(text);
+        if (sessionToken && data && data.success === false && data.message === 'Unauthorized') {
+            sessionToken = null;
+            sessionExpiredHandler?.();
+        }
         return data as T;
     } catch (e) {
         console.error("Failed to parse backend response:", text);
@@ -317,12 +326,18 @@ export const api = {
   saveRules: (general: string[], football: string[], volleyball: string[]) => postToBackend<GenericResponse>({ action: 'saveRules', general, football, volleyball }),
   
   // Admin Authentication
+  onSessionExpired: (handler: (() => void) | null) => { sessionExpiredHandler = handler; },
+
   authenticateAdmin: async (email: string, password: string): Promise<AuthResponse> => {
-    return postToBackend<AuthResponse>({ action: 'login', email, password });
+    const result = await postToBackend<AuthResponse>({ action: 'login', email, password });
+    sessionToken = result.success && result.token ? result.token : null;
+    return result;
   },
 
   logoutAdmin: async (): Promise<GenericResponse> => {
-    return postToBackend<GenericResponse>({ action: 'logout' });
+    const result = await postToBackend<GenericResponse>({ action: 'logout' });
+    sessionToken = null;
+    return result;
   },
 
   // Admin Management

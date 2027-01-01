@@ -49,6 +49,17 @@ export const AdminPanel: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
+  // Return to the login screen if the backend no longer accepts the session
+  useEffect(() => {
+    api.onSessionExpired(() => {
+      setAuth(false);
+      setCurrentUser(null);
+      setLoginPassword('');
+      setLoginStatus('Session expired. Please log in again.');
+    });
+    return () => api.onSessionExpired(null);
+  }, []);
+
   // Initial Data Load
   useEffect(() => {
     if (auth) {
