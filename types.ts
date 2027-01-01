@@ -25,7 +25,10 @@ export interface Tournament {
   sport: string;
   categoryId: string;
   categoryName: string;
+  format: TournamentFormat;
 }
+
+export type TournamentFormat = 'Round Robin' | 'Knockout';
 
 export interface Team {
   id: string;
@@ -60,6 +63,8 @@ export interface Match {
   time: string; // HH:MM String
   venue: string;
   status: 'Upcoming' | 'Live' | 'Completed';
+  round?: string; // Knockout matches only
+  winnerId?: string; // Penalty winner when a knockout match ends level
 }
 
 export interface Standing {

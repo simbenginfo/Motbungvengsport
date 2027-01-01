@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
-import { Admin, Match, Player, Standing, BlogPost, Team, TeamCategory, Tournament } from '../types';
+import { Admin, Match, Player, BlogPost, Team, TeamCategory, Tournament } from '../types';
+import { TournamentStandings } from './TournamentStandings';
+import { KNOCKOUT_ROUNDS } from '../services/standings';
 import { Loader2, Lock, Mail, User, Shield, Users, Trash2, Plus, LogOut, Edit2, Save, FileText, BarChart2, BookOpen, Trophy, Flag, Upload, Image as ImageIcon, AlertTriangle, RefreshCw } from 'lucide-react';
 
 type Tab = 'MATCHES' | 'PLAYERS' | 'STANDINGS' | 'BLOGS' | 'RULES' | 'ADMINS' | 'SECURITY' | 'TOURNAMENTS' | 'TEAMS';
@@ -27,7 +29,6 @@ export const AdminPanel: React.FC = () => {
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
-  const [standings, setStandings] = useState<Standing[]>([]);
   const [blogs, setBlogs] = useState<BlogPost[]>([]);
   const [admins, setAdmins] = useState<Admin[]>([]);
   const [rules, setRules] = useState<{general: string[], football: string[], volleyball: string[]}>({ general: [], football: [], volleyball: [] });
@@ -70,12 +71,11 @@ export const AdminPanel: React.FC = () => {
   const loadAllData = async () => {
     setDataLoading(true);
     try {
-        const [t, tourneys, m, p, s, b, r, a] = await Promise.all([
+        const [t, tourneys, m, p, b, r, a] = await Promise.all([
             api.getTeams(),
             api.getTournaments(),
             api.getMatches(),
             api.getPlayers(),
-            api.getStandings(),
             api.getBlogPosts(),
             api.getRules(),
             api.getAdmins()
@@ -84,7 +84,6 @@ export const AdminPanel: React.FC = () => {
         setTournaments(tourneys);
         setMatches(m);
         setPlayers(p);
-        setStandings(s);
         setBlogs(b);
         setRules(r);
         setAdmins(a);
@@ -187,9 +186,10 @@ export const AdminPanel: React.FC = () => {
     setLoading(true);
     const res = await api.createTournament(
         editingTournament.name || '',
-        editingTournament.sport || 'Football',
+        (editingTournament.sport || '').trim(),
         editingTournament.categoryId || 'cat_1', 
-        editingTournament.categoryName || 'General'
+        editingTournament.categoryName || 'General',
+        editingTournament.format || 'Round Robin'
     );
     if (res.success) {
         setEditingTournament(null);
@@ -303,6 +303,23 @@ export const AdminPanel: React.FC = () => {
          }
     }
 
+    // Knockout matches need a round, and a winner if they finish level
+    if (tournaments.find(t => t.id === matchPayload.tournamentId)?.format === 'Knockout') {
+        const level = Number(matchPayload.teamA?.score || 0) === Number(matchPayload.teamB?.score || 0);
+        const problem = !matchPayload.round
+            ? 'Error: Please select the knockout round'
+            : matchPayload.status === 'Completed' && level && !matchPayload.winnerId
+                ? 'Error: Scores are level, please select the penalty winner'
+                : '';
+        if (problem) {
+            setActionStatus(problem);
+            setLoading(false);
+            setTimeout(() => setActionStatus(''), 3000);
+            return;
+        }
+        if (!level) matchPayload.winnerId = '';
+    }
+
     try {
         const res = await api.upsertMatch(matchPayload);
         
@@ -377,17 +394,6 @@ export const AdminPanel: React.FC = () => {
     await api.deletePlayer(id);
     loadAllData();
     setLoading(false);
-  };
-
-  const handleRecalculateStandings = async () => {
-    setLoading(true);
-    const res = await api.recalculateStandings();
-    if (res.success) {
-        loadAllData();
-        setActionStatus('Standings updated from completed matches');
-    }
-    setLoading(false);
-    setTimeout(() => setActionStatus(''), 3000);
   };
 
   const handleSaveBlog = async (e: React.FormEvent) => {
@@ -557,11 +563,15 @@ export const AdminPanel: React.FC = () => {
                             <h4 className="font-bold text-gray-300 mb-4">{editingTournament.id ? 'Edit Tournament' : 'New Tournament'}</h4>
                             <form onSubmit={handleCreateTournament} className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <input type="text" placeholder="Tournament Name" value={editingTournament.name || ''} onChange={e => setEditingTournament({...editingTournament, name: e.target.value})} className="bg-black border border-neutral-700 text-white p-2 rounded text-sm" required/>
-                                <select value={editingTournament.sport || 'Football'} onChange={e => setEditingTournament({...editingTournament, sport: e.target.value})} className="bg-black border border-neutral-700 text-white p-2 rounded text-sm">
-                                    <option value="Football">Football</option>
-                                    <option value="Volleyball">Volleyball</option>
-                                </select>
+                                <input type="text" list="sport-options" aria-label="Sport" placeholder="Sport (pick or type, e.g. Badminton)" value={editingTournament.sport || ''} onChange={e => setEditingTournament({...editingTournament, sport: e.target.value})} className="bg-black border border-neutral-700 text-white p-2 rounded text-sm" required/>
+                                <datalist id="sport-options">
+                                    {Array.from(new Set(['Football', 'Volleyball', 'Badminton', 'Basketball', 'Cricket', 'Kabaddi', 'Sepak Takraw', 'Table Tennis', ...tournaments.map(t => t.sport)])).map(s => <option key={s} value={s} />)}
+                                </datalist>
                                 <input type="text" placeholder="Category Name (e.g. Football A)" value={editingTournament.categoryName || ''} onChange={e => setEditingTournament({...editingTournament, categoryName: e.target.value})} className="bg-black border border-neutral-700 text-white p-2 rounded text-sm" />
+                                <select aria-label="Format" value={editingTournament.format || 'Round Robin'} onChange={e => setEditingTournament({...editingTournament, format: e.target.value as Tournament['format']})} className="bg-black border border-neutral-700 text-white p-2 rounded text-sm">
+                                    <option value="Round Robin">Round Robin</option>
+                                    <option value="Knockout">Knockout</option>
+                                </select>
                                 <div className="md:col-span-2 flex justify-end gap-2 mt-2">
                                     <button type="button" onClick={() => setEditingTournament(null)} className="px-4 py-2 text-gray-400 hover:text-white text-sm">Cancel</button>
                                     <button type="submit" className="bg-brand-red text-white px-4 py-2 rounded font-bold text-sm">Create Tournament</button>
@@ -577,6 +587,7 @@ export const AdminPanel: React.FC = () => {
                                     <th className="px-4 py-3">Name</th>
                                     <th className="px-4 py-3">Sport</th>
                                     <th className="px-4 py-3">Category</th>
+                                    <th className="px-4 py-3">Format</th>
                                     <th className="px-4 py-3 text-right">Actions</th>
                                 </tr>
                             </thead>
@@ -586,6 +597,7 @@ export const AdminPanel: React.FC = () => {
                                         <td className="px-4 py-3 font-bold text-white">{t.name}</td>
                                         <td className="px-4 py-3">{t.sport}</td>
                                         <td className="px-4 py-3">{t.categoryName}</td>
+                                        <td className="px-4 py-3">{t.format}</td>
                                         <td className="px-4 py-3 text-right flex justify-end gap-2">
                                             <button onClick={() => handleDeleteTournament(t.id)} className="text-red-500 hover:text-red-400"><Trash2 size={16}/></button>
                                         </td>
@@ -678,6 +690,25 @@ export const AdminPanel: React.FC = () => {
                                         >
                                             <option value="">-- Choose Tournament --</option>
                                             {tournaments.map(t => <option key={t.id} value={t.id}>{t.name} ({t.categoryName})</option>)}
+                                        </select>
+                                    </div>
+                                )}
+                                {tournaments.find(t => t.id === editingMatch.tournamentId)?.format === 'Knockout' && (
+                                    <div className="md:col-span-2 space-y-1">
+                                        <label className="text-xs text-gray-500">Knockout Round</label>
+                                        <select aria-label="Knockout Round" value={editingMatch.round || ''} onChange={e => setEditingMatch({...editingMatch, round: e.target.value})} className="w-full bg-black border border-neutral-700 text-white p-2 rounded text-sm" required>
+                                            <option value="">-- Choose Round --</option>
+                                            {KNOCKOUT_ROUNDS.map(r => <option key={r} value={r}>{r}</option>)}
+                                        </select>
+                                    </div>
+                                )}
+                                {editingMatch.id && editingMatch.status === 'Completed' && tournaments.find(t => t.id === editingMatch.tournamentId)?.format === 'Knockout' && Number(editingMatch.teamA?.score || 0) === Number(editingMatch.teamB?.score || 0) && (
+                                    <div className="md:col-span-2 space-y-1">
+                                        <label className="text-xs text-gray-500">Winner on Penalties</label>
+                                        <select aria-label="Winner on Penalties" value={editingMatch.winnerId || ''} onChange={e => setEditingMatch({...editingMatch, winnerId: e.target.value})} className="w-full bg-black border border-neutral-700 text-white p-2 rounded text-sm">
+                                            <option value="">-- Choose Winner --</option>
+                                            <option value={editingMatch.teamA?.id}>{editingMatch.teamA?.name}</option>
+                                            <option value={editingMatch.teamB?.id}>{editingMatch.teamB?.name}</option>
                                         </select>
                                     </div>
                                 )}
@@ -940,51 +971,9 @@ export const AdminPanel: React.FC = () => {
             {/* STANDINGS */}
             {activeTab === 'STANDINGS' && (
                 <div>
-                     <div className="flex justify-between items-center mb-6">
-                        <h3 className="text-xl font-bold text-white">Standings Management</h3>
-                        <button onClick={handleRecalculateStandings} disabled={loading} className="bg-brand-red text-white px-3 py-2 rounded text-sm font-bold flex items-center gap-2 hover:bg-red-700 disabled:opacity-50">
-                            {loading ? <Loader2 className="animate-spin" size={16}/> : <RefreshCw size={16}/>} 
-                            Recalculate Standings
-                        </button>
-                    </div>
-                    <p className="text-xs text-gray-500 mb-4 bg-neutral-900/50 p-2 rounded border border-neutral-800">
-                        Standings are automatically updated when matches are marked as <strong>Completed</strong>. You can force a recalculation here if needed.
-                    </p>
-
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm text-gray-400">
-                             <thead className="bg-neutral-900 text-xs uppercase font-bold text-gray-300">
-                                <tr>
-                                    <th className="px-4 py-3">Team</th>
-                                    <th className="px-4 py-3">Category</th>
-                                    <th className="px-4 py-3 text-center">P</th>
-                                    <th className="px-4 py-3 text-center">W</th>
-                                    <th className="px-4 py-3 text-center">D</th>
-                                    <th className="px-4 py-3 text-center">L</th>
-                                    <th className="px-4 py-3 text-center">GF</th>
-                                    <th className="px-4 py-3 text-center">GA</th>
-                                    <th className="px-4 py-3 text-center">GD</th>
-                                    <th className="px-4 py-3 text-center">Pts</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-neutral-800">
-                                {standings.map((s, i) => (
-                                    <tr key={i} className="hover:bg-neutral-800/50">
-                                        <td className="px-4 py-3 font-bold text-white">{s.teamName || teams.find(t => t.id === s.teamId)?.name}</td>
-                                        <td className="px-4 py-3 text-xs">{s.category}</td>
-                                        <td className="px-4 py-3 text-center">{s.played}</td>
-                                        <td className="px-4 py-3 text-center text-green-400">{s.won}</td>
-                                        <td className="px-4 py-3 text-center">{s.drawn}</td>
-                                        <td className="px-4 py-3 text-center text-red-400">{s.lost}</td>
-                                        <td className="px-4 py-3 text-center">{s.goalsFor}</td>
-                                        <td className="px-4 py-3 text-center">{s.goalsAgainst}</td>
-                                        <td className="px-4 py-3 text-center">{s.goalDifference}</td>
-                                        <td className="px-4 py-3 text-center font-bold text-white">{s.points}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                    <h3 className="text-xl font-bold text-white mb-2">Standings</h3>
+                    <p className="text-xs text-gray-500 mb-4">Worked out from matches marked <strong>Completed</strong>, by each tournament's format.</p>
+                    <TournamentStandings tournaments={tournaments} teams={teams} matches={matches} />
                 </div>
             )}
             

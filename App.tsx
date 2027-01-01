@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Navbar } from './components/Navbar';
-import { ViewState, Team, Match, Player, Standing, BlogPost, TeamCategory, SportType, Comment } from './types';
+import { ViewState, Team, Match, Player, Tournament, BlogPost, TeamCategory, SportType, Comment } from './types';
 import { api } from './services/api';
 import { MatchCard } from './components/MatchCard';
 import { PlayerCard } from './components/PlayerCard';
 import { AdminPanel } from './components/AdminPanel';
+import { TournamentStandings } from './components/TournamentStandings';
 import { RuleAssistant } from './components/RuleAssistant';
 import { FOOTBALL_RULES, VOLLEYBALL_RULES, GENERAL_RULES } from './constants';
 import { ArrowRight, MessageSquare, AlertCircle, WifiOff, ChevronDown, Users, RefreshCw, X, Send, Clock, User as UserIcon, Loader2 } from 'lucide-react';
@@ -14,7 +15,7 @@ function App() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
-  const [standings, setStandings] = useState<Standing[]>([]);
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [blogs, setBlogs] = useState<BlogPost[]>([]);
   // Store dynamic rules if fetched, otherwise fallback to constants
   const [dynamicRules, setDynamicRules] = useState<{general: string[], football: string[], volleyball: string[]} | null>(null);
@@ -24,7 +25,6 @@ function App() {
 
   // Filters
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
-  const [standingsCategory, setStandingsCategory] = useState<string>('');
 
   // Blog Modal State
   const [selectedPost, setSelectedPost] = useState<BlogPost | null>(null);
@@ -41,7 +41,7 @@ function App() {
           api.getTeams(),
           api.getMatches(),
           api.getPlayers(),
-          api.getStandings(),
+          api.getTournaments(),
           api.getBlogPosts(),
           api.getRules()
       ]);
@@ -49,25 +49,10 @@ function App() {
       setTeams(t);
       setMatches(m);
       setPlayers(p);
-      setStandings(s);
+      setTournaments(s);
       setBlogs(b);
       setDynamicRules(r);
       
-      // Smart Category Selection: 
-      // If current selection is empty OR not in the new data, select the first available one.
-      const uniqueCategories = Array.from(new Set(s.map(item => item.category)));
-      
-      // Use functional state update or direct check to ensure we use latest logic
-      setStandingsCategory(prev => {
-          if (uniqueCategories.length > 0) {
-              if (!prev || !uniqueCategories.includes(prev)) {
-                  return uniqueCategories[0];
-              }
-              return prev;
-          }
-          return '';
-      });
-
     } catch (e) {
       console.error("Critical Data Load Error", e);
       setBackendError(true);
@@ -310,101 +295,17 @@ function App() {
     );
   };
 
-  const renderStandings = () => {
-    // Get unique categories present in the data to build tabs
-    const availableCategories = Array.from(new Set(standings.map(s => s.category)));
-    const activeStandings = standings.filter(s => s.category === standingsCategory);
-    
-    // Get last updated time from the first record (they are usually updated in batch)
-    let lastUpdatedText = "";
-    if (activeStandings.length > 0 && activeStandings[0].lastUpdated) {
-        try {
-            const d = new Date(activeStandings[0].lastUpdated);
-            if (!isNaN(d.getTime())) {
-                lastUpdatedText = "Updated: " + d.toLocaleString();
-            }
-        } catch(e) {}
-    }
-
-    return (
+  const renderStandings = () => (
     <div className="space-y-8 animate-fade-in">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
-            <div>
-                <h2 className="text-3xl font-display font-bold text-white border-l-4 border-brand-red pl-4">League Table</h2>
-                {lastUpdatedText && <p className="text-xs text-gray-500 mt-1 pl-5">{lastUpdatedText}</p>}
-            </div>
-            
+            <h2 className="text-3xl font-display font-bold text-white border-l-4 border-brand-red pl-4">Standings</h2>
             <button onClick={() => loadData(false)} className="text-xs flex items-center gap-1 text-gray-400 hover:text-white transition-colors bg-neutral-900 px-3 py-1 rounded border border-neutral-800">
                 <RefreshCw size={12}/> Refresh
             </button>
         </div>
-        
-        {/* Tabs - Dynamically generated based on data */}
-        <div className="flex flex-wrap gap-2">
-            {availableCategories.length > 0 ? availableCategories.map(cat => (
-                <button
-                    key={cat}
-                    onClick={() => setStandingsCategory(cat)}
-                    className={`px-4 py-2 rounded text-sm font-bold uppercase tracking-wider transition-colors ${
-                        standingsCategory === cat 
-                        ? 'bg-brand-red text-white' 
-                        : 'bg-neutral-800 text-gray-400 hover:bg-neutral-700'
-                    }`}
-                >
-                    {cat}
-                </button>
-            )) : (
-                <p className="text-gray-500 text-sm italic">No standings data available yet.</p>
-            )}
-        </div>
-
-        <div className="overflow-x-auto rounded-lg border border-neutral-800">
-            <table className="w-full text-left text-sm text-gray-400">
-                <thead className="bg-neutral-900 text-gray-200 uppercase font-display tracking-wider">
-                    <tr>
-                        <th className="px-6 py-4">Pos</th>
-                        <th className="px-6 py-4">Team</th>
-                        <th className="px-6 py-4 text-center">P</th>
-                        <th className="px-6 py-4 text-center">W</th>
-                        <th className="px-6 py-4 text-center">D</th>
-                        <th className="px-6 py-4 text-center">L</th>
-                        <th className="px-6 py-4 text-center">GF</th>
-                        <th className="px-6 py-4 text-center">GA</th>
-                        <th className="px-6 py-4 text-center">GD</th>
-                        <th className="px-6 py-4 text-center text-white font-bold">Pts</th>
-                    </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-800 bg-brand-gray">
-                    {activeStandings
-                        .sort((a, b) => b.points - a.points || b.goalDifference - a.goalDifference)
-                        .map((standing, index) => (
-                        <tr key={index} className="hover:bg-white/5 transition">
-                            <td className="px-6 py-4 font-bold">{index + 1}</td>
-                            <td className="px-6 py-4 font-medium text-white flex items-center gap-3">
-                                {standing.teamName || getTeam(standing.teamId)?.name || 'Unknown Team'}
-                            </td>
-                            <td className="px-6 py-4 text-center">{standing.played}</td>
-                            <td className="px-6 py-4 text-center text-green-400">{standing.won}</td>
-                            <td className="px-6 py-4 text-center">{standing.drawn}</td>
-                            <td className="px-6 py-4 text-center text-red-400">{standing.lost}</td>
-                            <td className="px-6 py-4 text-center">{standing.goalsFor}</td>
-                            <td className="px-6 py-4 text-center">{standing.goalsAgainst}</td>
-                            <td className="px-6 py-4 text-center">{standing.goalDifference}</td>
-                            <td className="px-6 py-4 text-center font-bold text-white text-base">{standing.points}</td>
-                        </tr>
-                    ))}
-                    {activeStandings.length === 0 && (
-                         <tr>
-                            <td colSpan={10} className="px-6 py-8 text-center text-gray-600 italic">
-                                {availableCategories.length === 0 ? "No standings data available. Check back later." : "Select a category to view standings."}
-                            </td>
-                         </tr>
-                    )}
-                </tbody>
-            </table>
-        </div>
+        <TournamentStandings tournaments={tournaments} teams={teams} matches={matches} />
     </div>
-  )};
+  );
 
   const rulesData = dynamicRules || { 
       general: GENERAL_RULES, 

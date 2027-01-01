@@ -1,4 +1,4 @@
-import { Match, Player, Team, Standing, BlogPost, Admin, Tournament, TeamCategory, Comment } from "../types";
+import { Match, Player, Team, Standing, BlogPost, Admin, Tournament, TournamentFormat, TeamCategory, Comment } from "../types";
 import { INITIAL_MATCHES, INITIAL_PLAYERS, INITIAL_TEAMS, INITIAL_STANDINGS, INITIAL_BLOGS, FOOTBALL_RULES, VOLLEYBALL_RULES, GENERAL_RULES } from "../constants";
 
 // IMPORTANT: This must be the 'Web App URL' with 'Who has access' set to 'Anyone'
@@ -104,14 +104,15 @@ export const api = {
            name: t.tournamentName,
            sport: t.sport,
            categoryId: t.categoryId,
-           categoryName: t.categoryName
+           categoryName: t.categoryName,
+           format: t.format === 'Knockout' ? 'Knockout' : 'Round Robin'
         }));
      }
      return [];
   },
 
-  createTournament: (tournamentName: string, sport: string, categoryId: string, categoryName: string) =>
-     postToBackend<GenericResponse>({ action: 'createTournament', tournamentName, sport, categoryId, categoryName }),
+  createTournament: (tournamentName: string, sport: string, categoryId: string, categoryName: string, format: TournamentFormat) =>
+     postToBackend<GenericResponse>({ action: 'createTournament', tournamentName, sport, categoryId, categoryName, format }),
 
   deleteTournament: (tournamentId: string) =>
      postToBackend<GenericResponse>({ action: 'deleteTournament', tournamentId }),
@@ -132,7 +133,9 @@ export const api = {
             date: m.matchDate,
             time: m.matchTime,
             venue: m.venue,
-            status: m.status
+            status: m.status || 'Upcoming',
+            round: m.round || '',
+            winnerId: m.winnerId || ''
         })); 
     }
     return INITIAL_MATCHES;
@@ -154,7 +157,8 @@ export const api = {
             teamBName: match.teamB?.name || '',
             matchDate: match.date,
             matchTime: match.time,
-            venue: match.venue
+            venue: match.venue,
+            round: match.round || ''
         });
     } else {
         return postToBackend<GenericResponse>({
@@ -165,7 +169,9 @@ export const api = {
             venue: match.venue,
             teamAScore: match.teamA?.score,
             teamBScore: match.teamB?.score,
-            status: match.status
+            status: match.status,
+            round: match.round,
+            winnerId: match.winnerId
         });
     }
   },
